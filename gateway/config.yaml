@@ -1,0 +1,58 @@
+redis:
+  addr: "redis:6379"
+
+ai_service:
+  url: "http://ai-service:8001"
+  interval_seconds: 10
+
+server:
+  port: 8080
+
+services:
+  - name: user-service
+    path_prefix: /users
+    instances:
+      - id: user-1
+        url: http://user-service-1:9001
+        weight: 50
+      - id: user-2
+        url: http://user-service-2:9001
+        weight: 50
+    circuit_breaker:
+      failure_threshold: 5
+      success_threshold: 2
+      timeout_seconds: 30
+    rate_limit:
+      rps: 1000
+      burst: 100
+    cache_ttl_seconds: 5
+
+  - name: payment-service
+    path_prefix: /payments
+    instances:
+      - id: payment-1
+        url: http://payment-service:9002
+        weight: 100
+    circuit_breaker:
+      failure_threshold: 3
+      success_threshold: 2
+      timeout_seconds: 60
+    rate_limit:
+      rps: 500
+      burst: 50
+    cache_ttl_seconds: 0
+
+  - name: auth-service
+    path_prefix: /auth
+    instances:
+      - id: auth-1
+        url: http://auth-service:9003
+        weight: 100
+    circuit_breaker:
+      failure_threshold: 5
+      success_threshold: 2
+      timeout_seconds: 30
+    rate_limit:
+      rps: 200
+      burst: 20
+    cache_ttl_seconds: 30

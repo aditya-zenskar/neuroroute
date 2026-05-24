@@ -1,0 +1,160 @@
+version: "3.9"
+
+networks:
+  neuroroute:
+    driver: bridge
+
+volumes:
+  redis-data:
+  prometheus-data:
+
+services:
+  # ─── Infrastructure ──────────────────────────────────────────────────────────
+
+  redis:
+    image: redis:7-alpine
+    networks: [neuroroute]
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    networks: [neuroroute]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+
+  # ─── Mock Backend Services ───────────────────────────────────────────────────
+
+  user-service-1:
+    build:
+      context: ./mock-services
+      dockerfile: Dockerfile
+      args:
+        SERVICE: user-service
+    networks: [neuroroute]
+    environment:
+      PORT: "9001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  user-service-2:
+    build:
+      context: ./mock-services
+      dockerfile: Dockerfile
+      args:
+        SERVICE: user-service
+    networks: [neuroroute]
+    environment:
+      PORT: "9001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  payment-service:
+    build:
+      context: ./mock-services
+      dockerfile: Dockerfile
+      args:
+        SERVICE: payment-service
+    networks: [neuroroute]
+    environment:
+      PORT: "9002"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9002/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  auth-service:
+    build:
+      context: ./mock-services
+      dockerfile: Dockerfile
+      args:
+        SERVICE: auth-service
+    networks: [neuroroute]
+    environment:
+      PORT: "9003"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9003/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─── AI Service ──────────────────────────────────────────────────────────────
+
+  ai-service:
+    build: ./ai-service
+    networks: [neuroroute]
+    ports:
+      - "8001:8001"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Gateway ─────────────────────────────────────────────────────────────────
+
+  gateway:
+    build: ./gateway
+    networks: [neuroroute]
+    ports:
+      - "8080:8080"
+    environment:
+      CONFIG_PATH: config.yaml
+    depends_on:
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+      user-service-1:
+        condition: service_healthy
+      user-service-2:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/gateway/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ─── Dashboard ───────────────────────────────────────────────────────────────
+
+  dashboard:
+    build: ./dashboard
+    networks: [neuroroute]
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_GATEWAY_URL: http://localhost:8080
+    depends_on:
+      gateway:
+        condition: service_healthy

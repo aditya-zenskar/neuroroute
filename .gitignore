@@ -1,0 +1,22 @@
+# Secrets
+.env
+*.env.local
+
+# Frontend
+dashboard/node_modules/
+dashboard/.next/
+dashboard/out/
+
+# Go
+gateway/bin/
+ai-service/__pycache__/
+ai-service/*.pyc
+ai-service/.venv/
+ai-service/venv/
+
+# Docker volumes
+postgres_data/
+prometheus_data/
+
+# OS
+.DS_Store
